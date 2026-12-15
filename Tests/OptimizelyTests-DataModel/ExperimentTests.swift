@@ -1,5 +1,5 @@
 //
-// Copyright 2019, 2021, Optimizely, Inc. and contributors
+// Copyright 2019, 2021, 2026, Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -159,6 +159,174 @@ extension ExperimentTests {
         let modelGiven: Experiment = try! OTUtils.model(from: data)
 
         XCTAssert(OTUtils.isEqualWithEncodeThenDecode(modelGiven))
+    }
+    
+}
+
+// MARK: - CMAB region
+
+extension ExperimentTests {
+    
+    static var cmabData: [String: Any] = ["trafficAllocation": 5000, "attributeIds": ["id_1", "id_2"]]
+    static var regionCmabData: [String: Any] = ["trafficAllocation": 7000, "attributeIds": ["id_3"]]
+    
+    func encodedJSON(_ model: Experiment) -> [String: Any] {
+        let data = try! JSONEncoder().encode(model)
+        return try! JSONSerialization.jsonObject(with: data, options: []) as! [String: Any]
+    }
+    
+    func testDecodeCmabSetsUseRegionFalse() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["cmab"] = ExperimentTests.cmabData
+        let model: Experiment = try! OTUtils.model(from: data)
+        
+        XCTAssertTrue(model.isCmab)
+        XCTAssertEqual(model.cmab?.trafficAllocation, 5000)
+        XCTAssertEqual(model.cmab?.attributeIds, ["id_1", "id_2"])
+        XCTAssertEqual(model.cmab?.useRegion, false)
+    }
+    
+    func testDecodeRegionCmabSetsUseRegionTrue() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["regionCmab"] = ExperimentTests.regionCmabData
+        let model: Experiment = try! OTUtils.model(from: data)
+        
+        XCTAssertTrue(model.isCmab)
+        XCTAssertEqual(model.cmab?.trafficAllocation, 7000)
+        XCTAssertEqual(model.cmab?.attributeIds, ["id_3"])
+        XCTAssertEqual(model.cmab?.useRegion, true)
+    }
+    
+    func testDecodeRegionCmabTakesPrecedenceOverCmab() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["cmab"] = ExperimentTests.cmabData
+        data["regionCmab"] = ExperimentTests.regionCmabData
+        let model: Experiment = try! OTUtils.model(from: data)
+        
+        XCTAssertTrue(model.isCmab)
+        XCTAssertEqual(model.cmab?.trafficAllocation, 7000)
+        XCTAssertEqual(model.cmab?.attributeIds, ["id_3"])
+        XCTAssertEqual(model.cmab?.useRegion, true)
+    }
+    
+    func testDecodeNullRegionCmabFallsBackToCmab() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["cmab"] = ExperimentTests.cmabData
+        data["regionCmab"] = NSNull()
+        let model: Experiment = try! OTUtils.model(from: data)
+        
+        XCTAssertEqual(model.cmab?.trafficAllocation, 5000)
+        XCTAssertEqual(model.cmab?.useRegion, false)
+    }
+    
+    func testDecodeWithoutCmabOrRegionCmab() {
+        let model: Experiment = try! OTUtils.model(from: ExperimentTests.sampleData)
+        
+        XCTAssertNil(model.cmab)
+        XCTAssertFalse(model.isCmab)
+    }
+    
+    func testDecodeFailWithInvalidRegionCmab() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["regionCmab"] = ["attributeIds": ["id_3"]]
+        
+        let model: Experiment? = try? OTUtils.model(from: data)
+        XCTAssertNil(model)
+    }
+    
+    func testEncodeThenDecodePreservesCmab() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["cmab"] = ExperimentTests.cmabData
+        let modelGiven: Experiment = try! OTUtils.model(from: data)
+        
+        XCTAssert(OTUtils.isEqualWithEncodeThenDecode(modelGiven))
+        let decoded: Experiment = try! OTUtils.model(from: encodedJSON(modelGiven))
+        XCTAssertEqual(decoded.cmab?.useRegion, false)
+    }
+    
+    func testEncodeThenDecodePreservesRegionCmab() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["regionCmab"] = ExperimentTests.regionCmabData
+        let modelGiven: Experiment = try! OTUtils.model(from: data)
+        
+        XCTAssert(OTUtils.isEqualWithEncodeThenDecode(modelGiven))
+        let decoded: Experiment = try! OTUtils.model(from: encodedJSON(modelGiven))
+        XCTAssertEqual(decoded.cmab?.useRegion, true)
+        XCTAssertEqual(decoded.cmab?.trafficAllocation, 7000)
+    }
+    
+    func testEncodeWritesCmabKeyWhenNotUsingRegion() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["cmab"] = ExperimentTests.cmabData
+        let model: Experiment = try! OTUtils.model(from: data)
+        
+        let json = encodedJSON(model)
+        XCTAssertNil(json["regionCmab"])
+        let cmabJson = json["cmab"] as? [String: Any]
+        XCTAssertEqual(cmabJson?["trafficAllocation"] as? Int, 5000)
+        XCTAssertEqual(cmabJson?["attributeIds"] as? [String], ["id_1", "id_2"])
+        XCTAssertNil(cmabJson?["useRegion"])
+    }
+    
+    func testEncodeWritesRegionCmabKeyWhenUsingRegion() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["regionCmab"] = ExperimentTests.regionCmabData
+        let model: Experiment = try! OTUtils.model(from: data)
+        
+        let json = encodedJSON(model)
+        XCTAssertNil(json["cmab"])
+        let regionCmabJson = json["regionCmab"] as? [String: Any]
+        XCTAssertEqual(regionCmabJson?["trafficAllocation"] as? Int, 7000)
+        XCTAssertEqual(regionCmabJson?["attributeIds"] as? [String], ["id_3"])
+        XCTAssertNil(regionCmabJson?["useRegion"])
+    }
+    
+    func testEncodeWritesRegionCmabKeyForProgrammaticUseRegion() {
+        var model: Experiment = try! OTUtils.model(from: ExperimentTests.sampleData)
+        model.cmab = Cmab(trafficAllocation: 100, attributeIds: [], useRegion: true)
+        
+        let json = encodedJSON(model)
+        XCTAssertNil(json["cmab"])
+        XCTAssertNotNil(json["regionCmab"])
+    }
+    
+    func testEncodeOmitsCmabKeysWithoutCmab() {
+        let model: Experiment = try! OTUtils.model(from: ExperimentTests.sampleData)
+        
+        let json = encodedJSON(model)
+        XCTAssertNil(json["cmab"])
+        XCTAssertNil(json["regionCmab"])
+    }
+    
+    func testEncodeThenDecodePreservesAllFields() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["type"] = "cmab"
+        data["regionCmab"] = ExperimentTests.regionCmabData
+        let modelGiven: Experiment = try! OTUtils.model(from: data)
+        
+        XCTAssert(OTUtils.isEqualWithEncodeThenDecode(modelGiven))
+        let json = encodedJSON(modelGiven)
+        XCTAssertEqual(json["id"] as? String, "11111")
+        XCTAssertEqual(json["key"] as? String, "background")
+        XCTAssertEqual(json["status"] as? String, "Running")
+        XCTAssertEqual(json["layerId"] as? String, "22222")
+        XCTAssertEqual(json["audienceIds"] as? [String], ["33333"])
+        XCTAssertEqual(json["forcedVariations"] as? [String: String], ["12345": "1234567890"])
+        XCTAssertEqual(json["type"] as? String, "cmab")
+        XCTAssertNotNil(json["variations"])
+        XCTAssertNotNil(json["trafficAllocation"])
+        XCTAssertNotNil(json["audienceConditions"])
+    }
+    
+    func testEncodeOmitsMissingOptionalFields() {
+        var data: [String: Any] = ExperimentTests.sampleData
+        data["audienceConditions"] = nil
+        let modelGiven: Experiment = try! OTUtils.model(from: data)
+        
+        XCTAssert(OTUtils.isEqualWithEncodeThenDecode(modelGiven))
+        let json = encodedJSON(modelGiven)
+        XCTAssertNil(json["audienceConditions"])
+        XCTAssertNil(json["type"])
     }
     
 }

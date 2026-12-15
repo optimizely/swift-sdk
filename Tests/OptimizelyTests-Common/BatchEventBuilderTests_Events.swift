@@ -651,6 +651,34 @@ extension BatchEventBuilderTests_Events {
     }
 }
 
+// MARK: - Region
+
+extension BatchEventBuilderTests_Events {
+    
+    func trackAndGetEventRegion(datafileRegion: String?) -> String? {
+        optimizely.config?.project.rawRegion = datafileRegion
+        try! optimizely.track(eventKey: "event_single_targeted_exp", userId: userId)
+        return getFirstEventJSON(dispatcher: eventDispatcher)?["region"] as? String
+    }
+    
+    func testConversionEventRegionDefaultsToUSWithoutDatafileRegion() {
+        XCTAssertEqual(trackAndGetEventRegion(datafileRegion: nil), "US")
+    }
+    
+    func testConversionEventRegionUsesDatafileRegion() {
+        XCTAssertEqual(trackAndGetEventRegion(datafileRegion: "EU"), "EU")
+    }
+    
+    func testConversionEventRegionNormalizesDatafileRegionCase() {
+        XCTAssertEqual(trackAndGetEventRegion(datafileRegion: "eu"), "EU")
+    }
+    
+    func testConversionEventRegionFallsBackToUSForUnsupportedRegion() {
+        XCTAssertEqual(trackAndGetEventRegion(datafileRegion: "APAC"), "US")
+    }
+    
+}
+
 // MARK: - Utils
 
 extension BatchEventBuilderTests_Events {

@@ -1,5 +1,5 @@
 //
-// Copyright 2019, 2021, Optimizely, Inc. and contributors
+// Copyright 2019, 2021, 2026, Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -48,7 +48,7 @@ struct Experiment: Codable, ExperimentCore {
     var type: ExperimentType?
 
     enum CodingKeys: String, CodingKey {
-        case id, key, status, layerId, variations, trafficAllocation, audienceIds, audienceConditions, forcedVariations, cmab, type
+        case id, key, status, layerId, variations, trafficAllocation, audienceIds, audienceConditions, forcedVariations, cmab, regionCmab, type
     }
 
     init(from decoder: Decoder) throws {
@@ -62,9 +62,31 @@ struct Experiment: Codable, ExperimentCore {
         audienceIds = try container.decode([String].self, forKey: .audienceIds)
         audienceConditions = try container.decodeIfPresent(ConditionHolder.self, forKey: .audienceConditions)
         forcedVariations = try container.decode([String: String].self, forKey: .forcedVariations)
-        cmab = try container.decodeIfPresent(Cmab.self, forKey: .cmab)
+        if var regionCmab = try container.decodeIfPresent(Cmab.self, forKey: .regionCmab) {
+            regionCmab.useRegion = true
+            cmab = regionCmab
+        } else {
+            cmab = try container.decodeIfPresent(Cmab.self, forKey: .cmab)
+        }
         // Gracefully handle unknown experiment types by dropping to nil
         type = try? container.decodeIfPresent(ExperimentType.self, forKey: .type)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(key, forKey: .key)
+        try container.encode(status, forKey: .status)
+        try container.encode(layerId, forKey: .layerId)
+        try container.encode(variations, forKey: .variations)
+        try container.encode(trafficAllocation, forKey: .trafficAllocation)
+        try container.encode(audienceIds, forKey: .audienceIds)
+        try container.encodeIfPresent(audienceConditions, forKey: .audienceConditions)
+        try container.encode(forcedVariations, forKey: .forcedVariations)
+        if let cmab = cmab {
+            try container.encode(cmab, forKey: cmab.useRegion ? .regionCmab : .cmab)
+        }
+        try container.encodeIfPresent(type, forKey: .type)
     }
 
     // MARK: - OptimizelyConfig

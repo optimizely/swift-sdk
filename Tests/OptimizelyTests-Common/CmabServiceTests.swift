@@ -1,5 +1,5 @@
 //
-// Copyright 2015, Optimizely, Inc. and contributors 
+// Copyright 2015, 2026, Optimizely, Inc. and contributors 
 // 
 // Licensed under the Apache License, Version 2.0 (the "License");  
 // you may not use this file except in compliance with the License.
@@ -23,6 +23,19 @@ fileprivate class MockCmabClient: CmabClient {
     var lastUserId: String?
     var lastAttributes: [String: Any?]?
     var lastCmabUUID: String?
+    var lastRegion: String?
+    var receivedRegions: [String?] = []
+    
+    func fetchDecision(
+        ruleId: String,
+        userId: String,
+        attributes: [String: Any?],
+        cmabUUID: String,
+        region: String,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        record(ruleId: ruleId, userId: userId, attributes: attributes, cmabUUID: cmabUUID, region: region, completion: completion)
+    }
     
     func fetchDecision(
         ruleId: String,
@@ -31,11 +44,24 @@ fileprivate class MockCmabClient: CmabClient {
         cmabUUID: String,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
+        record(ruleId: ruleId, userId: userId, attributes: attributes, cmabUUID: cmabUUID, region: nil, completion: completion)
+    }
+    
+    private func record(
+        ruleId: String,
+        userId: String,
+        attributes: [String: Any?],
+        cmabUUID: String,
+        region: String?,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
         fetchDecisionCalled = true
         lastRuleId = ruleId
         lastUserId = userId
         lastAttributes = attributes
         lastCmabUUID = cmabUUID
+        lastRegion = region
+        receivedRegions.append(region)
         completion(fetchDecisionResult)
     }
     
@@ -45,6 +71,8 @@ fileprivate class MockCmabClient: CmabClient {
         lastUserId = nil
         lastAttributes = nil
         lastCmabUUID = nil
+        lastRegion = nil
+        receivedRegions = []
     }
 }
 
@@ -873,5 +901,127 @@ extension DefaultCmabServiceTests {
         case .failure(let error):
             XCTFail("Expected success but got error: \(error)")
         }
+    }
+}
+
+// MARK: - Region
+
+extension DefaultCmabServiceTests {
+    
+    func configureDatafileRegion(_ region: String?, useRegion: Bool) {
+        var project: Project = try! OTUtils.model(fromData: Data(OTUtils.emptyDatafile.utf8))
+        project.rawRegion = region
+        config.project = project
+        config.allExperiments[0].cmab?.useRegion = useRegion
+        config.updateProjectDependentProps()
+    }
+    
+    func fetchAndAssertRegion(_ expectedRegion: String?, options: [OptimizelyDecideOption] = [], file: StaticString = #filePath, line: UInt = #line) {
+        let expectation = self.expectation(description: "fetchDecision")
+        cmabClient.fetchDecisionResult = .success("variation-region")
+        
+        cmabService.getDecision(config: config,
+                                userContext: userContext,
+                                ruleId: "exp-123",
+                                options: options) { result in
+            if case .success(let decision) = result {
+                XCTAssertEqual(decision.variationId, "variation-region", file: file, line: line)
+            } else {
+                XCTFail("Expected success", file: file, line: line)
+            }
+            XCTAssertEqual(self.cmabClient.receivedRegions, [expectedRegion], file: file, line: line)
+            expectation.fulfill()
+        }
+        
+        wait(for: [expectation], timeout: 1.0)
+    }
+    
+    func testCmabExperimentOmitsRegionWithoutDatafileRegion() {
+        fetchAndAssertRegion(nil)
+    }
+    
+    func testCmabExperimentOmitsRegionWithDatafileRegion() {
+        configureDatafileRegion("EU", useRegion: false)
+        fetchAndAssertRegion(nil)
+    }
+    
+    func testRegionCmabExperimentUsesDatafileRegion() {
+        configureDatafileRegion("EU", useRegion: true)
+        fetchAndAssertRegion("EU")
+    }
+    
+    func testRegionCmabExperimentNormalizesDatafileRegionCase() {
+        configureDatafileRegion("eu", useRegion: true)
+        fetchAndAssertRegion("EU")
+    }
+    
+    func testRegionCmabExperimentUsesUSWhenDatafileRegionMissing() {
+        configureDatafileRegion(nil, useRegion: true)
+        fetchAndAssertRegion("US")
+    }
+    
+    func testRegionCmabExperimentUsesUSWhenDatafileRegionEmpty() {
+        configureDatafileRegion("", useRegion: true)
+        fetchAndAssertRegion("US")
+    }
+    
+    func testRegionCmabExperimentUsesUSForUSDatafileRegion() {
+        configureDatafileRegion("US", useRegion: true)
+        fetchAndAssertRegion("US")
+    }
+    
+    func testRegionCmabExperimentPassesRegionWhenIgnoringCache() {
+        configureDatafileRegion("EU", useRegion: true)
+        let attributesHash = cmabService.hashAttributes(["attr1": 25, "attr2": "San Francisco"])
+        cmabCache.save(key: "9-test-user-exp-123",
+                       value: CmabCacheValue(attributesHash: attributesHash, variationId: "cached-variation", cmabUUID: "cached-uuid"))
+        
+        fetchAndAssertRegion("EU", options: [.ignoreCmabCache])
+    }
+    
+    func testCmabExperimentOmitsRegionWhenIgnoringCache() {
+        configureDatafileRegion("EU", useRegion: false)
+        fetchAndAssertRegion(nil, options: [.ignoreCmabCache])
+    }
+    
+    func testRegionCmabExperimentPassesRegionAfterCacheInvalidation() {
+        configureDatafileRegion("EU", useRegion: true)
+        let attributesHash = cmabService.hashAttributes(["attr1": 25, "attr2": "San Francisco"])
+        cmabCache.save(key: "9-test-user-exp-123",
+                       value: CmabCacheValue(attributesHash: attributesHash, variationId: "cached-variation", cmabUUID: "cached-uuid"))
+        
+        fetchAndAssertRegion("EU", options: [.invalidateUserCmabCache])
+    }
+    
+    func testRegionCmabExperimentCacheHitSkipsClient() {
+        configureDatafileRegion("EU", useRegion: true)
+        let attributesHash = cmabService.hashAttributes(["attr1": 25, "attr2": "San Francisco"])
+        cmabCache.save(key: "9-test-user-exp-123",
+                       value: CmabCacheValue(attributesHash: attributesHash, variationId: "cached-variation", cmabUUID: "cached-uuid"))
+        
+        let result = cmabService.getDecision(config: config, userContext: userContext, ruleId: "exp-123", options: [])
+        
+        XCTAssertEqual(try? result.get().variationId, "cached-variation")
+        XCTAssertTrue(cmabClient.receivedRegions.isEmpty)
+    }
+    
+    func testSyncGetDecisionPassesDatafileRegionForRegionCmab() {
+        configureDatafileRegion("EU", useRegion: true)
+        cmabClient.fetchDecisionResult = .success("variation-region")
+        
+        let result = cmabService.getDecision(config: config, userContext: userContext, ruleId: "exp-123", options: [])
+        
+        XCTAssertEqual(try? result.get().variationId, "variation-region")
+        XCTAssertEqual(cmabClient.receivedRegions, ["EU"])
+    }
+    
+    func testSyncGetDecisionOmitsRegionForCmab() {
+        configureDatafileRegion("EU", useRegion: false)
+        cmabClient.fetchDecisionResult = .success("variation-region")
+        
+        let result = cmabService.getDecision(config: config, userContext: userContext, ruleId: "exp-123", options: [])
+        
+        XCTAssertEqual(try? result.get().variationId, "variation-region")
+        XCTAssertEqual(cmabClient.receivedRegions, [nil])
     }
 }

@@ -1,5 +1,5 @@
 //
-// Copyright 2019-2021, Optimizely, Inc. and contributors
+// Copyright 2019-2021, 2026, Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -20,6 +20,12 @@ import Foundation
 public enum Region: String, Codable, Equatable {
     case US
     case EU
+}
+
+extension Region {
+    init?(caseInsensitiveRawValue value: String) {
+        self.init(rawValue: value.uppercased())
+    }
 }
 
 protocol ProjectProtocol {
@@ -55,8 +61,8 @@ struct Project: Codable, Equatable {
     // Holdouts: `holdouts` = global, `localHoldouts` = rule-scoped.
     var holdouts: [Holdout]
     var localHoldouts: [Holdout]
-    // Region
-    var region: Region?
+    // Region: raw datafile value, kept as-is so an unknown region does not fail datafile parsing
+    var rawRegion: String?
     let logger = OPTLoggerFactory.getLogger()
     
     // Required since logger is not decodable
@@ -66,7 +72,8 @@ struct Project: Codable, Equatable {
         // V3
         case anonymizeIP
         // V4
-        case rollouts, integrations, typedAudiences, featureFlags, botFiltering, sendFlagDecisions, sdkKey, environmentKey, holdouts, localHoldouts, region
+        case rollouts, integrations, typedAudiences, featureFlags, botFiltering, sendFlagDecisions, sdkKey, environmentKey, holdouts, localHoldouts
+        case rawRegion = "region"
     }
     
     init(from decoder: Decoder) throws {
@@ -100,8 +107,7 @@ struct Project: Codable, Equatable {
         // Local holdouts (FSSDK-12760) - new top-level section; defaults to empty when absent
         // so old datafiles continue to parse unchanged.
         localHoldouts = try container.decodeIfPresent([Holdout].self, forKey: .localHoldouts) ?? []
-        // Region - defaults to US if not present
-        region = try container.decodeIfPresent(Region.self, forKey: .region)
+        rawRegion = try container.decodeIfPresent(String.self, forKey: .rawRegion)
     }
     
     // Required since logger is not equatable
@@ -114,7 +120,7 @@ struct Project: Codable, Equatable {
             lhs.integrations == rhs.integrations && lhs.typedAudiences == rhs.typedAudiences &&
             lhs.featureFlags == rhs.featureFlags && lhs.botFiltering == rhs.botFiltering &&
             lhs.sendFlagDecisions == rhs.sendFlagDecisions && lhs.sdkKey == rhs.sdkKey &&
-            lhs.environmentKey == rhs.environmentKey && lhs.region == rhs.region
+            lhs.environmentKey == rhs.environmentKey && lhs.rawRegion == rhs.rawRegion
     }
 }
 
@@ -142,6 +148,19 @@ extension Project {
     func getAudience(id: String) -> Audience? {
         return typedAudiences?.filter { $0.id == id }.first ??
             audiences.filter { $0.id == id }.first
+    }
+    
+    var region: Region? {
+        get {
+            return rawRegion.flatMap { Region(caseInsensitiveRawValue: $0) }
+        }
+        set {
+            rawRegion = newValue?.rawValue
+        }
+    }
+    
+    var isRegionSupported: Bool {
+        return (rawRegion ?? "").isEmpty || region != nil
     }
     
 }

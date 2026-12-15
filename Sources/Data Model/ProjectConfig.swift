@@ -1,5 +1,5 @@
 //
-// Copyright 2019-2022, Optimizely, Inc. and contributors
+// Copyright 2019-2022, 2026, Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -276,10 +276,14 @@ extension ProjectConfig {
 extension ProjectConfig {
     
     /**
-     * Get the region value. Defaults to US if not specified in the project.
+     * Get the region value. Defaults to US if missing, empty, or not a known `Region`.
      */
     public var region: Region {
         return project.region ?? .US
+    }
+
+    var isRegionSupported: Bool {
+        return project.isRegionSupported
     }
     
     /**

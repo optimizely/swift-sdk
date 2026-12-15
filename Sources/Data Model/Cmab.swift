@@ -1,5 +1,5 @@
 //
-// Copyright 2022, Optimizely, Inc. and contributors 
+// Copyright 2022, 2026, Optimizely, Inc. and contributors 
 // 
 // Licensed under the Apache License, Version 2.0 (the "License");  
 // you may not use this file except in compliance with the License.
@@ -19,4 +19,10 @@ import Foundation
 struct Cmab: Codable, Equatable {
     var trafficAllocation: Int
     var attributeIds: [String]
+    /// Set from the datafile key the experiment was decoded from (`regionCmab` vs `cmab`), never from a JSON field.
+    var useRegion: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case trafficAllocation, attributeIds
+    }
 }

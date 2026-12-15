@@ -125,6 +125,13 @@ class DefaultDecisionService: OPTDecisionService {
             return DecisionResponse(result: nil, reasons: reasons)
         }
         
+        if cmab.useRegion && !config.isRegionSupported {
+            let info = LogMessage.cmabRegionNotSupported(config.project.rawRegion ?? "", experiment.key)
+            logger.e(info)
+            reasons.addInfo(info)
+            return DecisionResponse(result: nil, reasons: reasons)
+        }
+        
         let dummyEntityId = "$"
         let cmabTrafficAllocation = TrafficAllocation(entityId: dummyEntityId, endOfRange: cmab.trafficAllocation)
         let bucketedResponse = (bucketer as? DefaultBucketer)?.bucketToEntityId(config: config, experiment: experiment, bucketingId: bucketingId, trafficAllocation: [cmabTrafficAllocation])

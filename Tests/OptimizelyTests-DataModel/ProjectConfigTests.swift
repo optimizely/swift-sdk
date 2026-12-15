@@ -1,5 +1,5 @@
 //
-// Copyright 2019, 2021, Optimizely, Inc. and contributors
+// Copyright 2019, 2021, 2026, Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -287,4 +287,65 @@ extension ProjectConfigTests {
         XCTAssert(projectConfig.getAttribute(id: "553339214") == (try? OTUtils.model(from: ["id": "553339214", "key": "house"])))
         
     }
+}
+
+// MARK: - Region
+
+extension ProjectConfigTests {
+    
+    func configFromDatafile(region: String?) throws -> ProjectConfig {
+        var datafile = OTUtils.convertToDictionary(text: OTUtils.emptyDatafile)!
+        datafile["region"] = region
+        return try ProjectConfig(datafile: OTUtils.jsonDataFromNative(datafile))
+    }
+    
+    func testRegionDefaultsToUSWhenMissing() {
+        let projectConfig = try! configFromDatafile(region: nil)
+        XCTAssertEqual(projectConfig.region, .US)
+        XCTAssertTrue(projectConfig.isRegionSupported)
+    }
+    
+    func testRegionFromDatafile() {
+        XCTAssertEqual(try! configFromDatafile(region: "US").region, .US)
+        XCTAssertEqual(try! configFromDatafile(region: "EU").region, .EU)
+        XCTAssertEqual(try! configFromDatafile(region: "eu").region, .EU)
+        XCTAssertTrue(try! configFromDatafile(region: "eu").isRegionSupported)
+    }
+    
+    func testDatafileWithUnknownRegionLoads() {
+        XCTAssertNoThrow(try configFromDatafile(region: "APAC"))
+    }
+    
+    func testRegionFallsBackToUSForUnknownRegion() {
+        let projectConfig = try! configFromDatafile(region: "APAC")
+        XCTAssertEqual(projectConfig.region, .US)
+        XCTAssertFalse(projectConfig.isRegionSupported)
+        XCTAssertEqual(projectConfig.project.rawRegion, "APAC")
+    }
+    
+    func testRegionDefaultsToUSWhenEmpty() {
+        let projectConfig = try! configFromDatafile(region: "")
+        XCTAssertEqual(projectConfig.region, .US)
+        XCTAssertTrue(projectConfig.isRegionSupported)
+        XCTAssertEqual(projectConfig.project.rawRegion, "")
+    }
+    
+    func testRegionCmabExperimentFromDatafile() {
+        var regionCmabExperiment = ExperimentTests.sampleData
+        regionCmabExperiment["id"] = "1000"
+        regionCmabExperiment["regionCmab"] = ["trafficAllocation": 10000, "attributeIds": []]
+        var cmabExperiment = ExperimentTests.sampleData
+        cmabExperiment["id"] = "1001"
+        cmabExperiment["key"] = "cmab"
+        cmabExperiment["cmab"] = ["trafficAllocation": 10000, "attributeIds": []]
+        var projectData = ProjectTests.sampleData
+        projectData["experiments"] = [regionCmabExperiment, cmabExperiment]
+        projectData["region"] = "EU"
+        
+        let projectConfig = try! ProjectConfig(datafile: OTUtils.jsonDataFromNative(projectData))
+        XCTAssertEqual(projectConfig.region, .EU)
+        XCTAssertEqual(projectConfig.getExperiment(id: "1000")?.cmab?.useRegion, true)
+        XCTAssertEqual(projectConfig.getExperiment(id: "1001")?.cmab?.useRegion, false)
+    }
+    
 }

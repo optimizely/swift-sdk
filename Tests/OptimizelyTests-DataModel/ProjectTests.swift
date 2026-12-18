@@ -1,5 +1,5 @@
 //
-// Copyright 2019-2021, Optimizely, Inc. and contributors
+// Copyright 2019-2021, 2026, Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -259,6 +259,130 @@ extension ProjectTests {
         let modelGiven: Project = try! OTUtils.model(from: data)
         
         XCTAssert(OTUtils.isEqualWithEncodeThenDecode(modelGiven))
+    }
+    
+}
+
+// MARK: - Region
+
+extension ProjectTests {
+    
+    func projectWithRegion(_ region: String?) -> Project {
+        var data: [String: Any] = ProjectTests.sampleData
+        data["region"] = region
+        return try! OTUtils.model(from: data)
+    }
+    
+    func testDecodeRegionUS() {
+        let model = projectWithRegion("US")
+        XCTAssertEqual(model.region, .US)
+        XCTAssertEqual(model.rawRegion, "US")
+        XCTAssertTrue(model.isRegionSupported)
+    }
+    
+    func testDecodeRegionEU() {
+        let model = projectWithRegion("EU")
+        XCTAssertEqual(model.region, .EU)
+        XCTAssertEqual(model.rawRegion, "EU")
+        XCTAssertTrue(model.isRegionSupported)
+    }
+    
+    func testDecodeRegionIsCaseInsensitive() {
+        let euModel = projectWithRegion("eu")
+        XCTAssertEqual(euModel.region, .EU)
+        XCTAssertEqual(euModel.rawRegion, "eu")
+        XCTAssertTrue(euModel.isRegionSupported)
+        
+        let usModel = projectWithRegion("Us")
+        XCTAssertEqual(usModel.region, .US)
+        XCTAssertTrue(usModel.isRegionSupported)
+    }
+    
+    func testDecodeUnknownRegionDoesNotFailParsing() {
+        var data: [String: Any] = ProjectTests.sampleData
+        data["region"] = "APAC"
+        
+        let model: Project? = try? OTUtils.model(from: data)
+        XCTAssertNotNil(model)
+        XCTAssertNil(model?.region)
+        XCTAssertEqual(model?.rawRegion, "APAC")
+        XCTAssertEqual(model?.isRegionSupported, false)
+    }
+    
+    func testDecodeEmptyRegionIsTreatedAsMissing() {
+        let model = projectWithRegion("")
+        XCTAssertNil(model.region)
+        XCTAssertEqual(model.rawRegion, "")
+        XCTAssertTrue(model.isRegionSupported)
+    }
+    
+    func testDecodePaddedRegionIsUnsupported() {
+        let model = projectWithRegion(" EU ")
+        XCTAssertNil(model.region)
+        XCTAssertEqual(model.rawRegion, " EU ")
+        XCTAssertFalse(model.isRegionSupported)
+    }
+    
+    func testDecodeMissingRegion() {
+        let model = projectWithRegion(nil)
+        XCTAssertNil(model.region)
+        XCTAssertNil(model.rawRegion)
+        XCTAssertTrue(model.isRegionSupported)
+    }
+    
+    func testSetRegionUpdatesRawRegion() {
+        var model = projectWithRegion("APAC")
+        
+        model.region = .EU
+        XCTAssertEqual(model.rawRegion, "EU")
+        XCTAssertEqual(model.region, .EU)
+        XCTAssertTrue(model.isRegionSupported)
+        
+        model.region = nil
+        XCTAssertNil(model.rawRegion)
+        XCTAssertNil(model.region)
+        XCTAssertTrue(model.isRegionSupported)
+    }
+    
+    func testEqualityComparesRawRegion() {
+        XCTAssertEqual(projectWithRegion("APAC"), projectWithRegion("APAC"))
+        XCTAssertNotEqual(projectWithRegion("APAC"), projectWithRegion(nil))
+        XCTAssertNotEqual(projectWithRegion("APAC"), projectWithRegion("EU"))
+    }
+    
+    func testEncodeThenDecodePreservesKnownRegion() {
+        let model = projectWithRegion("EU")
+        XCTAssert(OTUtils.isEqualWithEncodeThenDecode(model))
+    }
+    
+    func testEncodeThenDecodePreservesUnknownRegion() {
+        let model = projectWithRegion("APAC")
+        XCTAssert(OTUtils.isEqualWithEncodeThenDecode(model))
+        
+        let data = try! JSONEncoder().encode(model)
+        let json = try! JSONSerialization.jsonObject(with: data, options: []) as! [String: Any]
+        XCTAssertEqual(json["region"] as? String, "APAC")
+        XCTAssertNil(json["rawRegion"])
+    }
+    
+    func testEncodeOmitsMissingRegion() {
+        let model = projectWithRegion(nil)
+        let data = try! JSONEncoder().encode(model)
+        let json = try! JSONSerialization.jsonObject(with: data, options: []) as! [String: Any]
+        XCTAssertNil(json["region"])
+    }
+    
+    func testDecodeRegionCmabExperiment() {
+        var experimentData: [String: Any] = ExperimentTests.sampleData
+        experimentData["regionCmab"] = ["trafficAllocation": 7000, "attributeIds": ["id_3"]]
+        var data: [String: Any] = ProjectTests.sampleData
+        data["experiments"] = [experimentData]
+        data["region"] = "EU"
+        
+        let model: Project = try! OTUtils.model(from: data)
+        XCTAssertEqual(model.experiments.first?.cmab?.useRegion, true)
+        XCTAssertEqual(model.experiments.first?.cmab?.trafficAllocation, 7000)
+        XCTAssert(OTUtils.isEqualWithEncodeThenDecode(model))
     }
     
 }

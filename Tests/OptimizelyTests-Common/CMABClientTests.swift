@@ -1,5 +1,5 @@
 //
-// Copyright 2025, Optimizely, Inc. and contributors 
+// Copyright 2025, 2026, Optimizely, Inc. and contributors 
 // 
 // Licensed under the Apache License, Version 2.0 (the "License");  
 // you may not use this file except in compliance with the License.
@@ -228,6 +228,136 @@ class DefaultCmabClientTests: XCTestCase {
         waitForExpectations(timeout: 2)
     }
     
+    // MARK: - Region
+    
+    let usUrl = "https://prediction.cmab.optimizely.com/predict/abc"
+    let euUrl = "https://eu.prediction.cmab.optimizely.com/predict/abc"
+    let customEndpoint = "https://custom.example.com/predict/%@"
+    let customUrl = "https://custom.example.com/predict/abc"
+    
+    func testDefaultClientHasNoUserEndpoint() {
+        XCTAssertNil(DefaultCmabClient().predictionEndpoint)
+        XCTAssertNil(client.predictionEndpoint)
+    }
+    
+    func testGetUrl_WithoutRegionUsesUSEndpoint() {
+        XCTAssertEqual(client.getUrl(ruleId: "abc")?.absoluteString, usUrl)
+    }
+    
+    func testGetUrl_USRegion() {
+        XCTAssertEqual(client.getUrl(ruleId: "abc", region: "US")?.absoluteString, usUrl)
+    }
+    
+    func testGetUrl_EURegion() {
+        XCTAssertEqual(client.getUrl(ruleId: "abc", region: "EU")?.absoluteString, euUrl)
+    }
+    
+    func testGetUrl_RegionIsCaseInsensitive() {
+        XCTAssertEqual(client.getUrl(ruleId: "abc", region: "eu")?.absoluteString, euUrl)
+        XCTAssertEqual(client.getUrl(ruleId: "abc", region: "Eu")?.absoluteString, euUrl)
+        XCTAssertEqual(client.getUrl(ruleId: "abc", region: "us")?.absoluteString, usUrl)
+    }
+    
+    func testGetUrl_UnknownRegionFallsBackToUSEndpoint() {
+        XCTAssertEqual(client.getUrl(ruleId: "abc", region: "APAC")?.absoluteString, usUrl)
+        XCTAssertEqual(client.getUrl(ruleId: "abc", region: "")?.absoluteString, usUrl)
+    }
+    
+    func testGetUrl_UserEndpointOverridesRegion() {
+        let customClient = DefaultCmabClient(session: mockSession, retryConfig: shortRetryConfig, predictionEndpoint: customEndpoint)
+        XCTAssertEqual(customClient.predictionEndpoint, customEndpoint)
+        XCTAssertEqual(customClient.getUrl(ruleId: "abc")?.absoluteString, customUrl)
+        XCTAssertEqual(customClient.getUrl(ruleId: "abc", region: "US")?.absoluteString, customUrl)
+        XCTAssertEqual(customClient.getUrl(ruleId: "abc", region: "EU")?.absoluteString, customUrl)
+        XCTAssertEqual(customClient.getUrl(ruleId: "abc", region: "APAC")?.absoluteString, customUrl)
+    }
+    
+    func testPredictionEndpointForRegion() {
+        XCTAssertEqual(DefaultCmabClient.predictionEndpoint(forRegion: "US"), CMAB_PREDICTION_END_POINT)
+        XCTAssertEqual(DefaultCmabClient.predictionEndpoint(forRegion: "EU"), CMAB_EU_PREDICTION_END_POINT)
+        XCTAssertEqual(DefaultCmabClient.predictionEndpoint(forRegion: "eu"), CMAB_EU_PREDICTION_END_POINT)
+        XCTAssertEqual(DefaultCmabClient.predictionEndpoint(forRegion: "APAC"), CMAB_PREDICTION_END_POINT)
+        XCTAssertEqual(CMAB_DEFAULT_REGION, "US")
+    }
+    
+    func testFetchDecision_EURegionRequestsEUEndpoint() {
+        mockSession.responses = [makeSuccessResponse(variationId: "variation-eu")]
+        
+        let expectation = self.expectation(description: "Completion called")
+        client.fetchDecision(ruleId: "abc", userId: "user1", attributes: ["foo": "bar"], cmabUUID: "uuid", region: "EU") { result in
+            if case let .success(variationId) = result {
+                XCTAssertEqual(variationId, "variation-eu")
+            } else {
+                XCTFail("Expected success result")
+            }
+            XCTAssertEqual(self.mockSession.lastRequest?.url?.absoluteString, self.euUrl)
+            self.verifyRequest(ruleId: "abc", userId: "user1", attributes: ["foo": "bar"], cmabUUID: "uuid")
+            expectation.fulfill()
+        }
+        waitForExpectations(timeout: 1)
+    }
+    
+    func testFetchDecision_USRegionRequestsUSEndpoint() {
+        mockSession.responses = [makeSuccessResponse(variationId: "variation-us")]
+        
+        let expectation = self.expectation(description: "Completion called")
+        client.fetchDecision(ruleId: "abc", userId: "user1", attributes: ["foo": "bar"], cmabUUID: "uuid", region: "US") { _ in
+            XCTAssertEqual(self.mockSession.lastRequest?.url?.absoluteString, self.usUrl)
+            expectation.fulfill()
+        }
+        waitForExpectations(timeout: 1)
+    }
+    
+    func testFetchDecision_WithoutRegionRequestsUSEndpoint() {
+        mockSession.responses = [makeSuccessResponse(variationId: "variation-default")]
+        
+        let expectation = self.expectation(description: "Completion called")
+        client.fetchDecision(ruleId: "abc", userId: "user1", attributes: ["foo": "bar"], cmabUUID: "uuid") { result in
+            if case let .success(variationId) = result {
+                XCTAssertEqual(variationId, "variation-default")
+            } else {
+                XCTFail("Expected success result")
+            }
+            XCTAssertEqual(self.mockSession.lastRequest?.url?.absoluteString, self.usUrl)
+            expectation.fulfill()
+        }
+        waitForExpectations(timeout: 1)
+    }
+    
+    func testFetchDecision_UserEndpointWithEURegionRequestsUserEndpoint() {
+        let customClient = DefaultCmabClient(session: mockSession, retryConfig: shortRetryConfig, predictionEndpoint: customEndpoint)
+        mockSession.responses = [makeSuccessResponse(variationId: "variation-custom")]
+        
+        let expectation = self.expectation(description: "Completion called")
+        customClient.fetchDecision(ruleId: "abc", userId: "user1", attributes: ["foo": "bar"], cmabUUID: "uuid", region: "EU") { result in
+            if case let .success(variationId) = result {
+                XCTAssertEqual(variationId, "variation-custom")
+            } else {
+                XCTFail("Expected success result")
+            }
+            XCTAssertEqual(self.mockSession.lastRequest?.url?.absoluteString, self.customUrl)
+            expectation.fulfill()
+        }
+        waitForExpectations(timeout: 1)
+    }
+    
+    func testFetchDecision_EURegionRetriesAgainstEUEndpoint() {
+        mockSession.responses = [makeFailureResponse(), makeSuccessResponse(variationId: "variation-eu")]
+        
+        let expectation = self.expectation(description: "Completion called")
+        client.fetchDecision(ruleId: "abc", userId: "user1", attributes: ["foo": "bar"], cmabUUID: "uuid", region: "EU") { result in
+            if case let .success(variationId) = result {
+                XCTAssertEqual(variationId, "variation-eu")
+            } else {
+                XCTFail("Expected success after retry")
+            }
+            XCTAssertEqual(self.mockSession.callCount, 2)
+            XCTAssertEqual(self.mockSession.requestedUrls, [self.euUrl, self.euUrl])
+            expectation.fulfill()
+        }
+        waitForExpectations(timeout: 2)
+    }
+    
     private func verifyRequest(ruleId: String, userId: String, attributes: [String: Any], cmabUUID: String) {
         // Assert request body
         guard let request = mockSession.lastRequest else {
@@ -270,6 +400,7 @@ extension DefaultCmabClientTests {
         var responses: [(Data?, URLResponse?, Error?)] = []
         var callCount = 0
         var lastRequest: URLRequest?
+        var requestedUrls: [String] = []
        
         override func dataTask(
             with request: URLRequest,
@@ -277,6 +408,7 @@ extension DefaultCmabClientTests {
         ) -> URLSessionDataTask {
 
             self.lastRequest = request
+            requestedUrls.append(request.url?.absoluteString ?? "")
             let idx = callCount
             callCount += 1
             let tuple = idx < responses.count ? responses[idx] : (nil, nil, nil)

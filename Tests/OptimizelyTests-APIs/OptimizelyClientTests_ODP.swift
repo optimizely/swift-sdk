@@ -1,5 +1,5 @@
 //
-// Copyright 2021, 2023 Optimizely, Inc. and contributors
+// Copyright 2021, 2023, 2026 Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -42,7 +42,8 @@ class OptimizelyClientTests_ODP: XCTestCase {
         let cmabClient = cmabService.cmabClient as! DefaultCmabClient
         XCTAssertEqual(100, cmabCache.maxSize)
         XCTAssertEqual(30 * 60, cmabCache.timeoutInSecs)
-        XCTAssertEqual("https://prediction.cmab.optimizely.com/predict/%@", cmabClient.predictionEndpoint)
+        XCTAssertNil(cmabClient.predictionEndpoint)
+        XCTAssertEqual("https://prediction.cmab.optimizely.com/predict/rule_123", cmabClient.getUrl(ruleId: "rule_123")?.absoluteString)
         XCTAssertEqual(100, optimizely.odpManager.segmentManager?.segmentsCache.maxSize)
         XCTAssertEqual(600, optimizely.odpManager.segmentManager?.segmentsCache.timeoutInSecs)
         XCTAssertEqual(10, optimizely.odpManager.segmentManager?.apiMgr.resourceTimeoutInSecs)

@@ -1,5 +1,5 @@
 //
-// Copyright 2025, Optimizely, Inc. and contributors
+// Copyright 2025, 2026, Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");  
 // you may not use this file except in compliance with the License.
@@ -44,8 +44,34 @@ protocol CmabClient {
         userId: String,
         attributes: [String: Any?],
         cmabUUID: String,
+        region: String,
         completion: @escaping (Result<String, Error>) -> Void
     )
+    
+    func fetchDecision(
+        ruleId: String,
+        userId: String,
+        attributes: [String: Any?],
+        cmabUUID: String,
+        completion: @escaping (Result<String, Error>) -> Void
+    )
+}
+
+extension CmabClient {
+    func fetchDecision(
+        ruleId: String,
+        userId: String,
+        attributes: [String: Any?],
+        cmabUUID: String,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        fetchDecision(ruleId: ruleId,
+                      userId: userId,
+                      attributes: attributes,
+                      cmabUUID: cmabUUID,
+                      region: CMAB_DEFAULT_REGION,
+                      completion: completion)
+    }
 }
 
 class DefaultCmabClient: CmabClient {
@@ -54,7 +80,7 @@ class DefaultCmabClient: CmabClient {
     let maxWaitTime: TimeInterval
     let cmabQueue = DispatchQueue(label: "com.optimizley.cmab")
     let logger = OPTLoggerFactory.getLogger()
-    let predictionEndpoint: String
+    let predictionEndpoint: String?
     
     init(session: URLSession = .shared,
          retryConfig: CmabRetryConfig = CmabRetryConfig(),
@@ -64,7 +90,7 @@ class DefaultCmabClient: CmabClient {
         self.session = session
         self.retryConfig = retryConfig
         self.maxWaitTime = maxWaitTime
-        self.predictionEndpoint = predictionEndpoint ?? CMAB_PREDICTION_END_POINT
+        self.predictionEndpoint = predictionEndpoint
     }
     
     func fetchDecision(
@@ -72,9 +98,10 @@ class DefaultCmabClient: CmabClient {
         userId: String,
         attributes: [String: Any?],
         cmabUUID: String,
+        region: String,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
-        guard let url = getUrl(ruleId: ruleId) else {
+        guard let url = getUrl(ruleId: ruleId, region: region) else {
             completion(.failure(CmabClientError.fetchFailed("Invalid CMAB prediction endpoint")))
             return
         }
@@ -100,13 +127,23 @@ class DefaultCmabClient: CmabClient {
         )
     }
     
-    func getUrl(ruleId: String) -> URL? {
-        let urlString = String(format: predictionEndpoint, ruleId)
+    func getUrl(ruleId: String, region: String = CMAB_DEFAULT_REGION) -> URL? {
+        let endpoint = predictionEndpoint ?? Self.predictionEndpoint(forRegion: region)
+        let urlString = String(format: endpoint, ruleId)
         guard let url = URL(string: urlString) else {
             self.logger.e("Invalid CMAB endpoint")
             return nil
         }
         return url
+    }
+    
+    static func predictionEndpoint(forRegion region: String) -> String {
+        switch Region(caseInsensitiveRawValue: region) {
+        case .EU:
+            return CMAB_EU_PREDICTION_END_POINT
+        case .US, nil:
+            return CMAB_PREDICTION_END_POINT
+        }
     }
     
     private func doFetchWithRetry(

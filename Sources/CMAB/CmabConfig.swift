@@ -1,5 +1,5 @@
 //
-// Copyright 2022, Optimizely, Inc. and contributors 
+// Copyright 2022, 2026, Optimizely, Inc. and contributors 
 // 
 // Licensed under the Apache License, Version 2.0 (the "License");  
 // you may not use this file except in compliance with the License.
@@ -19,6 +19,8 @@ import Foundation
 let DEFAULT_CMAB_CACHE_TIMEOUT = 30 * 60 // 30 minutes
 let DEFAULT_CMAB_CACHE_SIZE = 100
 let CMAB_PREDICTION_END_POINT = "https://prediction.cmab.optimizely.com/predict/%@"
+let CMAB_EU_PREDICTION_END_POINT = "https://eu.prediction.cmab.optimizely.com/predict/%@"
+let CMAB_DEFAULT_REGION = Region.US.rawValue
 
 /// Configuration for CMAB (Contextual Multi-Armed Bandit) service
 public struct CmabConfig {
@@ -26,12 +28,12 @@ public struct CmabConfig {
     let cacheSize: Int
     /// The timeout in seconds of CMAB cache
     let cacheTimeoutInSecs: Int
-    /// The CMAB prediction endpoint
+    /// The user-supplied CMAB prediction endpoint. nil means the endpoint is chosen by region.
     var predictionEndpoint: String?
     
     ///   - cmabCacheSize: The maximum size of cmab cache (optional. default = 100).
     ///   - cmabCacheTimeoutInSecs: The timeout in seconds of amb cache (optional. default = 30 * 60).
-    ///   - predictionEndpoint: Set the CMAB prediction endpoint. default will be used if nil is set.
+    ///   - predictionEndpoint: Set the CMAB prediction endpoint. The region-based default will be used if nil is set.
     public init(
         cacheSize: Int = 100,
         cacheTimeoutInSecs: Int = 30 * 60,
@@ -43,7 +45,7 @@ public struct CmabConfig {
         if let sanitized = predictionEndpoint?.trimmingCharacters(in: .whitespaces), !sanitized.isEmpty {
             self.predictionEndpoint = sanitized
         } else {
-            self.predictionEndpoint = CMAB_PREDICTION_END_POINT
+            self.predictionEndpoint = nil
         }
     }
 }

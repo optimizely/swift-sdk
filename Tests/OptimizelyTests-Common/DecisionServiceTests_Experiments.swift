@@ -1,5 +1,5 @@
 //
-// Copyright 2019-2021, Optimizely, Inc. and contributors
+// Copyright 2019-2021, 2026, Optimizely, Inc. and contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -891,6 +891,148 @@ extension DecisionServiceTests_Experiments {
     }
 }
 
+// MARK: - CMAB region
+
+extension DecisionServiceTests_Experiments {
+    
+    func makeCmabExperiment(useRegion: Bool) -> Experiment {
+        var cmabExperiment: Experiment = try! OTUtils.model(from: sampleExperimentData)
+        var cmab: Cmab = try! OTUtils.model(from: ["trafficAllocation": 10000, "attributeIds": ["10389729780"]])
+        cmab.useRegion = useRegion
+        cmabExperiment.cmab = cmab
+        return cmabExperiment
+    }
+    
+    func decideCmab(experiment: Experiment, datafileRegion: String?, cmabService: CmabService) -> DecisionResponse<VariationDecision> {
+        self.config.project.typedAudiences = try! OTUtils.model(from: sampleTypedAudiencesData)
+        self.config.project.rawRegion = datafileRegion
+        self.config.project.experiments = [experiment]
+        self.decisionService = DefaultDecisionService(userProfileService: DefaultUserProfileService(), cmabService: cmabService)
+        
+        let user = optimizely.createUserContext(userId: kUserId, attributes: kAttributesCountryMatch)
+        return self.decisionService.getVariation(config: config,
+                                                 experiment: experiment,
+                                                 user: user,
+                                                 options: nil,
+                                                 isAsync: true,
+                                                 userProfileTracker: nil)
+    }
+    
+    func testRegionCmabSkippedForUnsupportedRegion() {
+        let cmabExperiment = makeCmabExperiment(useRegion: true)
+        let mockCmabService = MockCmabService()
+        mockCmabService.variationId = "10389729780"
+        let expectedLog = LogMessage.cmabRegionNotSupported("APAC", cmabExperiment.key)
+        MockLogger.expectedLog = "[Optimizely][Error] " + expectedLog.description
+        
+        let decision = decideCmab(experiment: cmabExperiment, datafileRegion: "APAC", cmabService: mockCmabService)
+        
+        let expectedReasons = DecisionReasons()
+        expectedReasons.addInfo(expectedLog)
+        expectedReasons.addInfo(LogMessage.userNotBucketedIntoVariation(kUserId))
+        XCTAssertNil(decision.result)
+        XCTAssertEqual(mockCmabService.getDecisionCallCount, 0)
+        XCTAssertEqual(expectedReasons.toReport(), decision.reasons.toReport())
+        XCTAssertTrue(MockLogger.logFound)
+    }
+    
+    func testRegionCmabNotSkippedAndUsesUSForEmptyRegion() {
+        let cmabExperiment = makeCmabExperiment(useRegion: true)
+        let cmabClient = RegionRecordingCmabClient()
+        cmabClient.variationId = "10389729780"
+        let cmabService = DefaultCmabService(cmabClient: cmabClient, cmabCache: CmabCache(size: 10, timeoutInSecs: 10))
+        
+        let decision = decideCmab(experiment: cmabExperiment, datafileRegion: "", cmabService: cmabService)
+        
+        XCTAssertEqual(decision.result?.variation?.key, kVariationKeyA)
+        XCTAssertEqual(cmabClient.receivedRegions, ["US"])
+        XCTAssertFalse(decision.reasons.toReport().contains(LogMessage.cmabRegionNotSupported("", cmabExperiment.key).reason))
+    }
+    
+    func testRegionCmabSkippedForUnsupportedRegionDoesNotReportCmabError() {
+        let cmabExperiment = makeCmabExperiment(useRegion: true)
+        let mockCmabService = MockCmabService()
+        mockCmabService.error = CmabClientError.fetchFailed("Test error")
+        
+        let decision = decideCmab(experiment: cmabExperiment, datafileRegion: "APAC", cmabService: mockCmabService)
+        
+        XCTAssertNil(decision.result)
+        XCTAssertEqual(mockCmabService.getDecisionCallCount, 0)
+        XCTAssertTrue(decision.reasons.errors.isEmpty)
+        XCTAssertFalse(decision.reasons.toReport().contains(LogMessage.cmabFetchFailed(cmabExperiment.key).reason))
+    }
+    
+    func testCmabNotSkippedForUnsupportedRegion() {
+        let cmabExperiment = makeCmabExperiment(useRegion: false)
+        let mockCmabService = MockCmabService()
+        mockCmabService.variationId = "10389729780"
+        
+        let decision = decideCmab(experiment: cmabExperiment, datafileRegion: "APAC", cmabService: mockCmabService)
+        
+        XCTAssertEqual(decision.result?.variation?.key, kVariationKeyA)
+        XCTAssertEqual(mockCmabService.getDecisionCallCount, 1)
+        XCTAssertFalse(decision.reasons.toReport().contains(LogMessage.cmabRegionNotSupported("APAC", cmabExperiment.key).reason))
+    }
+    
+    func testRegionCmabNotSkippedForEURegion() {
+        let cmabExperiment = makeCmabExperiment(useRegion: true)
+        let mockCmabService = MockCmabService()
+        mockCmabService.variationId = "10389729780"
+        
+        let decision = decideCmab(experiment: cmabExperiment, datafileRegion: "EU", cmabService: mockCmabService)
+        
+        XCTAssertEqual(decision.result?.variation?.key, kVariationKeyA)
+        XCTAssertEqual(mockCmabService.getDecisionCallCount, 1)
+    }
+    
+    func testRegionCmabNotSkippedForLowercaseRegion() {
+        let cmabExperiment = makeCmabExperiment(useRegion: true)
+        let mockCmabService = MockCmabService()
+        mockCmabService.variationId = "10389729780"
+        
+        let decision = decideCmab(experiment: cmabExperiment, datafileRegion: "eu", cmabService: mockCmabService)
+        
+        XCTAssertEqual(decision.result?.variation?.key, kVariationKeyA)
+        XCTAssertEqual(mockCmabService.getDecisionCallCount, 1)
+    }
+    
+    func testRegionCmabNotSkippedWhenRegionMissing() {
+        let cmabExperiment = makeCmabExperiment(useRegion: true)
+        let mockCmabService = MockCmabService()
+        mockCmabService.variationId = "10389729780"
+        
+        let decision = decideCmab(experiment: cmabExperiment, datafileRegion: nil, cmabService: mockCmabService)
+        
+        XCTAssertEqual(decision.result?.variation?.key, kVariationKeyA)
+        XCTAssertEqual(mockCmabService.getDecisionCallCount, 1)
+    }
+    
+    func testRegionCmabInSyncModeReportsSyncModeBeforeRegion() {
+        let cmabExperiment = makeCmabExperiment(useRegion: true)
+        let mockCmabService = MockCmabService()
+        mockCmabService.variationId = "10389729780"
+        self.config.project.typedAudiences = try! OTUtils.model(from: sampleTypedAudiencesData)
+        self.config.project.rawRegion = "APAC"
+        self.config.project.experiments = [cmabExperiment]
+        self.decisionService = DefaultDecisionService(userProfileService: DefaultUserProfileService(), cmabService: mockCmabService)
+        let user = optimizely.createUserContext(userId: kUserId, attributes: kAttributesCountryMatch)
+        
+        let decision = self.decisionService.getVariation(config: config,
+                                                         experiment: cmabExperiment,
+                                                         user: user,
+                                                         options: nil,
+                                                         isAsync: false,
+                                                         userProfileTracker: nil)
+        
+        let expectedReasons = DecisionReasons()
+        expectedReasons.addInfo(LogMessage.cmabNotSupportedInSyncMode)
+        expectedReasons.addInfo(LogMessage.userNotBucketedIntoVariation(kUserId))
+        XCTAssertNil(decision.result)
+        XCTAssertEqual(mockCmabService.getDecisionCallCount, 0)
+        XCTAssertEqual(expectedReasons.toReport(), decision.reasons.toReport())
+    }
+}
+
 // MARK: - Test getBucketingId()
 
 extension DecisionServiceTests_Experiments {
@@ -917,16 +1059,42 @@ fileprivate struct MockError: Error {
     var message: String?
 }
 
+fileprivate class RegionRecordingCmabClient: CmabClient {
+    var variationId = ""
+    var receivedRegions: [String?] = []
+    
+    func fetchDecision(ruleId: String,
+                       userId: String,
+                       attributes: [String: Any?],
+                       cmabUUID: String,
+                       region: String,
+                       completion: @escaping (Result<String, Error>) -> Void) {
+        receivedRegions.append(region)
+        completion(.success(variationId))
+    }
+    
+    func fetchDecision(ruleId: String,
+                       userId: String,
+                       attributes: [String: Any?],
+                       cmabUUID: String,
+                       completion: @escaping (Result<String, Error>) -> Void) {
+        receivedRegions.append(nil)
+        completion(.success(variationId))
+    }
+}
+
 fileprivate class MockCmabService: DefaultCmabService {
     var error: Error?
     var variationId: String?
     var cmabUUID: String?
+    var getDecisionCallCount = 0
     
     init() {
         super.init(cmabClient: DefaultCmabClient(), cmabCache: CmabCache(size: 10, timeoutInSecs: 10))
     }
     
     override func getDecision(config: ProjectConfig, userContext: OptimizelyUserContext, ruleId: String, options: [OptimizelyDecideOption]) -> Result<CmabDecision, any Error> {
+        getDecisionCallCount += 1
         if let variationId = self.variationId {
             let cmabUUID = self.cmabUUID ?? UUID().uuidString
             return .success(CmabDecision(variationId: variationId, cmabUUID: cmabUUID))

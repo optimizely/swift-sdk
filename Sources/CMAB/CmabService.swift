@@ -1,5 +1,5 @@
 //
-// Copyright 2025, Optimizely, Inc. and contributors 
+// Copyright 2025, 2026, Optimizely, Inc. and contributors 
 // 
 // Licensed under the Apache License, Version 2.0 (the "License");  
 // you may not use this file except in compliance with the License.
@@ -93,12 +93,13 @@ class DefaultCmabService: CmabService {
                      completion: @escaping CmabDecisionCompletionHandler) {
         
         let filteredAttributes = filterAttributes(config: config, attributes: userContext.attributes, ruleId: ruleId)
+        let region = getRegion(config: config, ruleId: ruleId)
         
         let userId = userContext.userId
         
         if options.contains(.ignoreCmabCache) {
             self.logger.i("Ignoring CMAB cache for user \(userId) and rule \(ruleId)")
-            fetchDecision(ruleId: ruleId, userId: userId, attributes: filteredAttributes, completion: completion)
+            fetchDecision(ruleId: ruleId, userId: userId, attributes: filteredAttributes, region: region, completion: completion)
             return
         }
         
@@ -131,7 +132,7 @@ class DefaultCmabService: CmabService {
             self.logger.i("CMAB cache miss for user \(userId) and rule \(ruleId)")
         }
         
-        fetchDecision(ruleId: ruleId, userId: userId, attributes: filteredAttributes) { result in
+        fetchDecision(ruleId: ruleId, userId: userId, attributes: filteredAttributes, region: region) { result in
             if case .success(let decision) = result {
                 let cacheValue = CmabCacheValue(
                     attributesHash: attributesHash,
@@ -147,9 +148,10 @@ class DefaultCmabService: CmabService {
     private func fetchDecision(ruleId: String,
                                userId: String,
                                attributes: UserAttributes,
+                               region: String?,
                                completion: @escaping CmabDecisionCompletionHandler) {
         let cmabUUID = UUID().uuidString
-        cmabClient.fetchDecision(ruleId: ruleId, userId: userId, attributes: attributes, cmabUUID: cmabUUID) { result in
+        let handleResult: (Result<String, Error>) -> Void = { result in
             switch result {
                 case .success(let variaitonId):
                     let decision = CmabDecision(variationId: variaitonId, cmabUUID: cmabUUID)
@@ -160,6 +162,20 @@ class DefaultCmabService: CmabService {
                     completion(.failure(error))
             }
         }
+        
+        if let region = region {
+            cmabClient.fetchDecision(ruleId: ruleId, userId: userId, attributes: attributes, cmabUUID: cmabUUID, region: region, completion: handleResult)
+        } else {
+            cmabClient.fetchDecision(ruleId: ruleId, userId: userId, attributes: attributes, cmabUUID: cmabUUID, completion: handleResult)
+        }
+    }
+    
+    /// Returns nil for experiments that do not use the account region, so the client applies its own default.
+    private func getRegion(config: ProjectConfig, ruleId: String) -> String? {
+        guard let cmab = config.getExperiment(id: ruleId)?.cmab, cmab.useRegion else {
+            return nil
+        }
+        return config.region.rawValue
     }
     
     func getCacheKey(userId: String, ruleId: String) -> String {

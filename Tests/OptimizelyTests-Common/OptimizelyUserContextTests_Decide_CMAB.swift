@@ -1,5 +1,5 @@
 //
-// Copyright 2022, Optimizely, Inc. and contributors 
+// Copyright 2022, 2026, Optimizely, Inc. and contributors 
 // 
 // Licensed under the Apache License, Version 2.0 (the "License");  
 // you may not use this file except in compliance with the License.
@@ -272,6 +272,182 @@ class OptimizelyUserContextTests_Decide_CMAB: XCTestCase {
         wait(for: [expectation], timeout: 1)
     }
     
+}
+
+// MARK: - CMAB region
+
+extension OptimizelyUserContextTests_Decide_CMAB {
+    
+    var cmabRuleUrlPath: String { "/predict/10390977673" }
+    
+    func setCmab(useRegion: Bool, datafileRegion: String?) {
+        var cmab: Cmab = try! OTUtils.model(from: ["trafficAllocation": 10000, "attributeIds": ["10389729780"]])
+        cmab.useRegion = useRegion
+        var experiments = optimizely.config!.project.experiments
+        experiments[0].cmab = cmab
+        optimizely.config?.project.experiments = experiments
+        optimizely.config?.project.rawRegion = datafileRegion
+    }
+    
+    func useRecordingCmabClient(predictionEndpoint: String? = nil) -> DefaultCmabClientTests.MockURLSession {
+        let session = DefaultCmabClientTests.MockURLSession()
+        let body = try! JSONSerialization.data(withJSONObject: ["predictions": [["variation_id": "10389729780"]]], options: [])
+        let response = HTTPURLResponse(url: URL(string: "https://prediction.cmab.optimizely.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)
+        session.responses = [(body, response, nil)]
+        let cmabClient = DefaultCmabClient(session: session,
+                                           retryConfig: CmabRetryConfig(maxRetries: 0),
+                                           predictionEndpoint: CmabConfig(predictionEndpoint: predictionEndpoint).predictionEndpoint)
+        decisionService.cmabService = DefaultCmabService(cmabClient: cmabClient, cmabCache: CmabCache(size: 10, timeoutInSecs: 10))
+        return session
+    }
+    
+    func decideFeature1(attributes: [String: Any] = ["gender": "f"]) -> OptimizelyDecision? {
+        let expectation = XCTestExpectation(description: "CMAB decision completed")
+        var result: OptimizelyDecision?
+        let user = optimizely.createUserContext(userId: kUserId, attributes: attributes)
+        user.decideAsync(key: "feature_1", options: [.includeReasons]) { decision in
+            result = decision
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 5)
+        return result
+    }
+    
+    func assertFellThroughToEveryoneElse(_ decision: OptimizelyDecision?, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(decision?.variationKey, "18257766532", file: file, line: line)
+        XCTAssertEqual(decision?.ruleKey, "18322080788", file: file, line: line)
+        XCTAssertEqual(decision?.enabled, true, file: file, line: line)
+        XCTAssertEqual(decision?.reasons.contains(LogMessage.cmabRegionNotSupported("APAC", "exp_with_audience").reason), true, file: file, line: line)
+        XCTAssertEqual(decision?.reasons.contains(LogMessage.cmabFetchFailed("exp_with_audience").reason), false, file: file, line: line)
+    }
+    
+    func testDecideAsync_regionCmabWithUnsupportedRegionFallsThroughToNextRule() {
+        setCmab(useRegion: true, datafileRegion: "APAC")
+        mockCmabService.variationId = "10389729780"
+        
+        let decision = decideFeature1()
+        
+        assertFellThroughToEveryoneElse(decision)
+        XCTAssertFalse(mockCmabService.decisionCalled)
+    }
+    
+    func testDecideAsync_regionCmabWithUnsupportedRegionAndUserEndpointSkipsCmabClient() {
+        let session = useRecordingCmabClient(predictionEndpoint: "https://custom.example.com/predict/%@")
+        setCmab(useRegion: true, datafileRegion: "APAC")
+        
+        let decision = decideFeature1()
+        
+        assertFellThroughToEveryoneElse(decision)
+        XCTAssertEqual(session.callCount, 0)
+        XCTAssertNil(session.lastRequest)
+    }
+    
+    func testDecideAsync_cmabWithUnsupportedRegionCallsCmabService() {
+        setCmab(useRegion: false, datafileRegion: "APAC")
+        mockCmabService.variationId = "10389729780"
+        
+        let decision = decideFeature1()
+        
+        XCTAssertEqual(decision?.variationKey, "a")
+        XCTAssertEqual(decision?.ruleKey, "exp_with_audience")
+        XCTAssertTrue(mockCmabService.decisionCalled)
+        XCTAssertEqual(mockCmabService.lastRuleId, "10390977673")
+    }
+    
+    func testDecideAsync_regionCmabWithEURegionCallsCmabService() {
+        setCmab(useRegion: true, datafileRegion: "EU")
+        mockCmabService.variationId = "10389729780"
+        
+        let decision = decideFeature1()
+        
+        XCTAssertEqual(decision?.variationKey, "a")
+        XCTAssertEqual(decision?.ruleKey, "exp_with_audience")
+        XCTAssertTrue(mockCmabService.decisionCalled)
+    }
+    
+    func testDecideAsync_regionCmabWithEURegionRequestsEUEndpoint() {
+        let session = useRecordingCmabClient()
+        setCmab(useRegion: true, datafileRegion: "EU")
+        
+        let decision = decideFeature1()
+        
+        XCTAssertEqual(decision?.variationKey, "a")
+        XCTAssertEqual(session.lastRequest?.url?.absoluteString, "https://eu.prediction.cmab.optimizely.com" + cmabRuleUrlPath)
+    }
+    
+    func testDecideAsync_regionCmabWithoutRegionRequestsUSEndpoint() {
+        let session = useRecordingCmabClient()
+        setCmab(useRegion: true, datafileRegion: nil)
+        
+        let decision = decideFeature1()
+        
+        XCTAssertEqual(decision?.variationKey, "a")
+        XCTAssertEqual(session.lastRequest?.url?.absoluteString, "https://prediction.cmab.optimizely.com" + cmabRuleUrlPath)
+    }
+    
+    func testDecideAsync_cmabWithEURegionRequestsUSEndpoint() {
+        let session = useRecordingCmabClient()
+        setCmab(useRegion: false, datafileRegion: "EU")
+        
+        let decision = decideFeature1()
+        
+        XCTAssertEqual(decision?.variationKey, "a")
+        XCTAssertEqual(session.lastRequest?.url?.absoluteString, "https://prediction.cmab.optimizely.com" + cmabRuleUrlPath)
+    }
+    
+    func testDecideAsync_regionCmabWithUserEndpointRequestsUserEndpoint() {
+        let session = useRecordingCmabClient(predictionEndpoint: "https://custom.example.com/predict/%@")
+        setCmab(useRegion: true, datafileRegion: "EU")
+        
+        let decision = decideFeature1()
+        
+        XCTAssertEqual(decision?.variationKey, "a")
+        XCTAssertEqual(session.lastRequest?.url?.absoluteString, "https://custom.example.com/predict/10390977673")
+    }
+    
+    func loadDatafileWithRegionCmab(region: String) {
+        var datafile = try! JSONSerialization.jsonObject(with: OTUtils.loadJSONDatafile("decide_datafile")!, options: []) as! [String: Any]
+        datafile["region"] = region
+        var experiments = datafile["experiments"] as! [[String: Any]]
+        experiments[0]["regionCmab"] = ["trafficAllocation": 10000, "attributeIds": []]
+        datafile["experiments"] = experiments
+        optimizely.config = try! ProjectConfig(datafile: OTUtils.jsonDataFromNative(datafile))
+    }
+    
+    func testDecideAsync_regionCmabFromDatafileWithUnsupportedRegionFallsThroughToNextRule() {
+        loadDatafileWithRegionCmab(region: "APAC")
+        mockCmabService.variationId = "10389729780"
+        
+        let decision = decideFeature1()
+        
+        assertFellThroughToEveryoneElse(decision)
+        XCTAssertFalse(mockCmabService.decisionCalled)
+    }
+    
+    func testDecideAsync_regionCmabFromDatafileWithLowercaseEURegionRequestsEUEndpoint() {
+        let session = useRecordingCmabClient()
+        loadDatafileWithRegionCmab(region: "eu")
+        
+        let decision = decideFeature1()
+        
+        XCTAssertEqual(decision?.variationKey, "a")
+        XCTAssertEqual(decision?.ruleKey, "exp_with_audience")
+        XCTAssertEqual(session.lastRequest?.url?.absoluteString, "https://eu.prediction.cmab.optimizely.com" + cmabRuleUrlPath)
+    }
+
+    func testDecideAsync_regionCmabFromDatafileWithEmptyRegionRequestsUSEndpoint() {
+        let session = useRecordingCmabClient()
+        loadDatafileWithRegionCmab(region: "")
+
+        let decision = decideFeature1()
+
+        XCTAssertEqual(decision?.variationKey, "a")
+        XCTAssertEqual(decision?.ruleKey, "exp_with_audience")
+        XCTAssertEqual(session.callCount, 1)
+        XCTAssertEqual(session.lastRequest?.url?.absoluteString, "https://prediction.cmab.optimizely.com" + cmabRuleUrlPath)
+        XCTAssertEqual(decision?.reasons.contains(LogMessage.cmabRegionNotSupported("", "exp_with_audience").reason), false)
+    }
+
 }
 
 fileprivate class MockCmabService: DefaultCmabService {

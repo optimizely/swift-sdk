@@ -150,7 +150,7 @@ public class OdpManager {
         // flush old events using old odp publicKey (if exists) before updating odp key.
         // NOTE: It should be rare but possible that odp public key is changed for the same datafile (sdkKey).
         //       Try to send all old events with the previous public key.
-        //       If it fails to flush all the old events here (network error), remaning events will be discarded.
+        //       If it fails to flush all the old events here (network error), remaining events will be discarded.
         eventManager.flush()
 
         let configChanged = odpConfig.update(apiKey: apiKey,

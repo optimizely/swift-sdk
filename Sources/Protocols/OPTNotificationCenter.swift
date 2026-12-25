@@ -45,12 +45,12 @@ public typealias LogEventListener = (_ url: String, _ event: [String: Any]) -> V
 public protocol OPTNotificationCenter {
     init()
     
-    // Notification Id represeting id of notification.
+    // Notification Id representing id of notification.
     var notificationId: Int { get set }
     
     /**
-     Add a generic notificaiton that can be trggered at anytime using send notification
-     - Parameter notificationType: unique id for that notificaiton type
+     Add a generic notification that can be triggered at any time using send notification
+     - Parameter notificationType: unique id for that notification type
      - Parameter listener: listener to be called when the event is fired.
      */
     func addGenericNotificationListener(notificationType: Int, listener: @escaping GenericListener) -> Int?
@@ -84,7 +84,7 @@ public protocol OPTNotificationCenter {
     func addDatafileChangeNotificationListener(datafileListener:@escaping DatafileChangeListener) -> Int?
     
     /**
-     Add a event dispatch notification listener
+     Add an event dispatch notification listener
      - Parameter logEventListener: Notification to add.
      - Returns: the notification id used to remove the notification. It is greater than 0 on success.
      */
@@ -110,7 +110,7 @@ public protocol OPTNotificationCenter {
     
     //
     /**
-     fire notificaitons of a certain type.
+     fire notifications of a certain type.
      - Parameter type: type of OPTLYNotificationType to fire.
      - Parameter args: The arg list changes depending on the type of notification sent.
      */
@@ -148,7 +148,7 @@ public protocol OPTNotificationCenter {
     func addDatafileChangeNotificationListener(datafileListener:@escaping (_ datafile: Data) -> Void) -> NSNumber?
     
     /**
-     Add a event dispatch notification listener
+     Add an event dispatch notification listener
      - Parameter logEventListener: Notification to add.
      - Returns: the notification id used to remove the notification. It is greater than 0 on success.
      */
